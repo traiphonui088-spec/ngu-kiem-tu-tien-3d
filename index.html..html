@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Ngự Kiếm Tu Tiên 3D</title>
+<style>
+*{box-sizing:border-box;user-select:none;-webkit-user-select:none}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07111f;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;touch-action:none}
+canvas{display:block}
+#top-ui{position:fixed;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;z-index:5;pointer-events:none}
+.panel{background:rgba(7,19,37,.78);backdrop-filter:blur(7px);border:1px solid rgba(56,189,248,.35);border-radius:12px;padding:9px 12px;color:#e2f1ff;font-size:12px;line-height:1.45}
+#stats-panel{width: min(220px,58vw)}#guide-panel{text-align:right;color:#c0d2e5;max-width:42%;font-size:11px}
+.gold{color:#facc15;font-weight:800}.bar-bg{height:6px;background:#ffffff20;border-radius:8px;margin:3px 0 6px;overflow:hidden}.bar-fill{height:100%;width:0%;transition:width .15s}
+#qi-bar{background:linear-gradient(90deg,#0284c7,#7dd3fc)}#hp-bar{background:linear-gradient(90deg,#059669,#6ee7b7)}
+#overlay{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:20px;background:#020817b8;backdrop-filter:blur(5px)}
+.modal{width:min(370px,100%);text-align:center;color:#e2f1ff;background:#0c1a30ed;border:1px solid #38bdf877;border-radius:18px;padding:25px 21px;box-shadow:0 15px 50px #0009}
+.modal h1{font-size:22px;color:#facc15;margin:0 0 12px}.modal p{font-size:14px;line-height:1.55;color:#cbd5e1;margin:0 0 20px}
+.btn-primary{border:0;border-radius:30px;padding:13px 25px;background:#38bdf8;color:#061224;font-weight:900;font-size:14px}
+#touch-controls{position:fixed;left:18px;right:18px;bottom:max(22px,env(safe-area-inset-bottom));display:flex;justify-content:space-between;align-items:flex-end;z-index:6;pointer-events:none}
+#joystick-zone{width:112px;height:112px;border-radius:50%;position:relative;background:#38bdf81c;border:1.5px solid #38bdf866;pointer-events:auto}
+#joystick-knob{position:absolute;left:33px;top:33px;width:44px;height:44px;border-radius:50%;background:#38bdf877;border:1.5px solid #7dd3fc;pointer-events:none}
+.action-btns{display:flex;gap:11px;align-items:flex-end;pointer-events:auto}
+.touch-btn{display:flex;align-items:center;justify-content:center;border-radius:50%;background:#0c1c34d9;color:#e2f1ff;font-weight:900;border:1.5px solid #38bdf8}
+#btn-dash{width:58px;height:58px;color:#6ee7b7;border-color:#34d399}#btn-shoot{width:72px;height:72px;color:#fde047;border-color:#facc15}
+.touch-btn:active,.btn-primary:active{transform:scale(.94)}
+@media(min-width:800px){#touch-controls{opacity:.72}#guide-panel{font-size:12px}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+</head>
+<body>
+<div id="top-ui">
+  <div id="stats-panel" class="panel">
+    <div>Cảnh giới: <span id="realm" class="gold">Luyện Khí Kỳ</span></div>
+    <div>Linh lực: <b id="qi">0</b> / <span id="nextQi">100</span></div>
+    <div class="bar-bg"><div id="qi-bar" class="bar-fill"></div></div>
+    <div>Sinh lực: <b id="hp">100</b> / <span id="maxHp">100</span></div>
+    <div class="bar-bg"><div id="hp-bar" class="bar-fill" style="width:100%"></div></div>
+    <div>Yêu thú đã hạ: <b id="kills" class="gold">0</b></div>
+  </div>
+  <div id="guide-panel" class="panel"><b>PC:</b> WASD / ←↑↓→<br>Space: xuất kiếm • Shift: lướt<br><b>Mobile:</b> Joystick • KIẾM • LƯỚT</div>
+</div>
+<div id="overlay"><div class="modal" id="modal-box">
+  <h1>⚔️ Ngự Kiếm Tu Tiên 3D</h1>
+  <p>Ngự kiếm giữa biển mây, né tránh yêu thú, thu thập linh châu và đột phá cảnh giới. Dùng WASD hoặc joystick để di chuyển; Space/KIẾM để tấn công; Shift/LƯỚT để né.</p>
+  <button class="btn-primary" id="start-btn">BẮT ĐẦU TU LUYỆN</button>
+</div></div>
+<div id="touch-controls">
+  <div id="joystick-zone"><div id="joystick-knob"></div></div>
+  <div class="action-btns"><button id="btn-dash" class="touch-btn">LƯỚT</button><button id="btn-shoot" class="touch-btn">KIẾM</button></div>
+</div>
+<script type="module">
+import * as THREE from "three";
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x091629);
+scene.fog = new THREE.FogExp2(0x091629, 0.018);
+const camera = new THREE.PerspectiveCamera(62, innerWidth/innerHeight, .1, 180);
+camera.position.set(0,6,12);
+const renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:"high-performance"});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xa9d8ff,0x17243b,1.5));
+const sun = new THREE.DirectionalLight(0xffe8b0,2.0); sun.position.set(-7,14,8); scene.add(sun);
+
+const cloudFloor = new THREE.Mesh(new THREE.PlaneGeometry(180,180,32,32),new THREE.MeshStandardMaterial({color:0x163252,wireframe:true,transparent:true,opacity:.35}));
+cloudFloor.rotation.x=-Math.PI/2; cloudFloor.position.y=-2.7; scene.add(cloudFloor);
+const stars = new THREE.Group(); scene.add(stars);
+for(let i=0;i<170;i++){const m=new THREE.Mesh(new THREE.SphereGeometry(.025,5,5),new THREE.MeshBasicMaterial({color:0x9bdcff}));m.position.set((Math.random()-.5)*110,Math.random()*35-2,-Math.random()*115);stars.add(m);}
+
+function makePeak(x,z,h,r,color){
+ const g=new THREE.Group();
+ const rock=new THREE.Mesh(new THREE.ConeGeometry(r,h,6),new THREE.MeshStandardMaterial({color,roughness:1}));
+ rock.position.y=h/2-3; g.add(rock);
+ const cap=new THREE.Mesh(new THREE.ConeGeometry(r*.34,h*.22,6),new THREE.MeshStandardMaterial({color:0x284d4c}));
+ cap.position.set(0,h*.58-3,0);g.add(cap);g.position.set(x,0,z);scene.add(g);
+}
+for(let i=0;i<13;i++) makePeak((Math.random()-.5)*75,-18-i*8,8+Math.random()*17,3+Math.random()*5,i%2?0x263f5d:0x304d65);
+
+const player=new THREE.Group();scene.add(player);player.position.set(0,1.5,3);
+const swordMat=new THREE.MeshStandardMaterial({color:0x38bdf8,emissive:0x0284c7,emissiveIntensity:.8,metalness:.55,roughness:.25});
+const sword=new THREE.Mesh(new THREE.BoxGeometry(.32,.07,3.1),swordMat);player.add(sword);
+const guard=new THREE.Mesh(new THREE.BoxGeometry(.65,.1,.12),new THREE.MeshStandardMaterial({color:0xd6b56d,metalness:.7}));guard.position.z=.05; sword.add(guard);
+const body=new THREE.Mesh(new THREE.ConeGeometry(.42,1.35,8),new THREE.MeshStandardMaterial({color:0xe7edf7,roughness:.8}));body.position.y=1.0;player.add(body);
+const sash=new THREE.Mesh(new THREE.BoxGeometry(.09,.95,.1),new THREE.MeshStandardMaterial({color:0x1e40af}));sash.position.set(0,1.02,.34);player.add(sash);
+const head=new THREE.Mesh(new THREE.SphereGeometry(.25,14,12),new THREE.MeshStandardMaterial({color:0xf1c9a5}));head.position.y=1.82;player.add(head);
+const hair=new THREE.Mesh(new THREE.SphereGeometry(.26,12,8,0,Math.PI*2,0,Math.PI*.55),new THREE.MeshStandardMaterial({color:0x101827}));hair.position.y=1.9;player.add(hair);
+const aura=new THREE.Mesh(new THREE.TorusGeometry(.7,.025,6,40),new THREE.MeshBasicMaterial({color:0x38bdf8,transparent:true,opacity:.65}));aura.rotation.x=Math.PI/2;aura.position.y=.15;player.add(aura);
+
+const realms=[{name:"Luyện Khí Kỳ",req:100},{name:"Trúc Cơ Kỳ",req:260},{name:"Kim Đan Kỳ",req:500},{name:"Nguyên Anh Kỳ",req:900},{name:"Hóa Thần Kỳ",req:1500},{name:"Đại Thừa Phi Thăng",req:999999}];
+let realmIndex=0,qi=0,maxHp=100,hp=100,kills=0,isPlaying=false,shootCooldown=0,dashTimer=0,dashCooldown=0,spawnTimer=0,damageFlash=0;
+const keys={},joy={x:0,y:0},slashes=[],targets=[],orbs=[];
+const $=id=>document.getElementById(id);
+function hud(){const req=realms[realmIndex].req;$("realm").textContent=realms[realmIndex].name;$("qi").textContent=Math.floor(qi);$("nextQi").textContent=req;$("hp").textContent=Math.ceil(hp);$("maxHp").textContent=maxHp;$("kills").textContent=kills;$("qi-bar").style.width=Math.min(100,qi/req*100)+"%";$("hp-bar").style.width=Math.max(0,hp/maxHp*100)+"%";}
+function clearGroup(arr){for(const o of arr)scene.remove(o);arr.length=0;}
+function startGame(){
+ realmIndex=0;qi=0;maxHp=100;hp=100;kills=0;shootCooldown=0;dashTimer=0;dashCooldown=0;spawnTimer=.5;
+ player.position.set(0,1.5,3);player.rotation.set(0,0,0);swordMat.color.setHex(0x38bdf8);swordMat.emissive.setHex(0x0284c7);
+ clearGroup(slashes);clearGroup(targets);clearGroup(orbs);isPlaying=true;$("overlay").style.display="none";hud();
+}
+$("start-btn").addEventListener("click",startGame);
+function gainQi(n){qi+=n;while(realmIndex<realms.length-1&&qi>=realms[realmIndex].req){realmIndex++;maxHp=100+realmIndex*25;hp=maxHp;swordMat.color.setHex(0xfacc15);swordMat.emissive.setHex(0xca8a04);}hud();}
+function shootSlash(){
+ if(!isPlaying||shootCooldown>0)return;shootCooldown=Math.max(.18,.42-realmIndex*.035);
+ const m=new THREE.Mesh(new THREE.BoxGeometry(1.5+realmIndex*.22,.13,.48),new THREE.MeshBasicMaterial({color:realmIndex>=2?0xfacc15:0x38bdf8}));
+ m.position.copy(player.position);m.position.z-=2.2;m.rotation.y=player.rotation.y;scene.add(m);slashes.push({mesh:m,life:.75,hit:new Set()});
+}
+function dash(){if(!isPlaying||dashCooldown>0)return;dashTimer=.22;dashCooldown=1.1;player.userData.dashX=joy.x;player.userData.dashY=joy.y;}
+function spawnTarget(){
+ const isOrb=Math.random()<.48;const group=new THREE.Group();
+ const core=new THREE.Mesh(new THREE.IcosahedronGeometry(isOrb?.38:.65,1),new THREE.MeshStandardMaterial({color:isOrb?0x67e8f9:0x7c3aed,emissive:isOrb?0x0891b2:0x4c1d95,emissiveIntensity:1.2,roughness:.3}));
+ group.add(core);
+ if(!isOrb){const eyeMat=new THREE.MeshBasicMaterial({color:0xffd166});for(const x of [-.22,.22]){const e=new THREE.Mesh(new THREE.SphereGeometry(.07,8,8),eyeMat);e.position.set(x,.12,.48);group.add(e);}}
+ group.position.set((Math.random()-.5)*13,Math.random()*3+1,-34-Math.random()*12);scene.add(group);
+ const item={mesh:group,type:isOrb?"orb":"beast",hp:isOrb?1:1.5,speed:8+Math.random()*3,phase:Math.random()*6};(isOrb?orbs:targets).push(item);
+}
+function hitPlayer(){hp-=12;damageFlash=.18;if(hp<=0){hp=0;isPlaying=false;$("modal-box").innerHTML='<h1>💫 Tạm thời thất bại</h1><p>Bạn đã bị yêu thú đánh bại. Hãy bắt đầu lại để tiếp tục hành trình tu tiên.</p><button class="btn-primary" id="restart-btn">TU LUYỆN LẠI</button>';$("overlay").style.display="flex";$("restart-btn").addEventListener("click",startGame);}hud();}
+window.addEventListener("keydown",e=>{keys[e.code]=true;if(["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.code))e.preventDefault();if(e.code==="Space")shootSlash();if(e.code==="ShiftLeft"||e.code==="ShiftRight")dash();});
+window.addEventListener("keyup",e=>keys[e.code]=false);
+$("btn-shoot").addEventListener("pointerdown",e=>{e.preventDefault();shootSlash();});
+$("btn-dash").addEventListener("pointerdown",e=>{e.preventDefault();dash();});
+const zone=$("joystick-zone"),knob=$("joystick-knob");let joyPointer=null;
+zone.addEventListener("pointerdown",e=>{joyPointer=e.pointerId;zone.setPointerCapture(e.pointerId);moveJoy(e);});
+zone.addEventListener("pointermove",e=>{if(e.pointerId===joyPointer)moveJoy(e);});
+function moveJoy(e){const r=zone.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let dx=e.clientX-cx,dy=e.clientY-cy;const max=34,len=Math.hypot(dx,dy)||1;if(len>max){dx=dx/len*max;dy=dy/len*max;}joy.x=dx/max;joy.y=dy/max;knob.style.left=(34+dx)+"px";knob.style.top=(34+dy)+"px";}
+function resetJoy(){joyPointer=null;joy.x=0;joy.y=0;knob.style.left="33px";knob.style.top="33px";}
+zone.addEventListener("pointerup",resetJoy);zone.addEventListener("pointercancel",resetJoy);zone.addEventListener("lostpointercapture",resetJoy);
+
+const clock=new THREE.Clock();
+function animate(){
+ requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;
+ cloudFloor.position.z=(t*1.1)%12-6;stars.rotation.y=t*.003;
+ if(isPlaying){
+  const left=keys.KeyA||keys.ArrowLeft?-1:0,right=keys.KeyD||keys.ArrowRight?1:0,up=keys.KeyW||keys.ArrowUp?-1:0,down=keys.KeyS||keys.ArrowDown?1:0;
+  let mx=left+right+joy.x,my=up+down+joy.y;const l=Math.hypot(mx,my);if(l>1){mx/=l;my/=l;}
+  const speed=dashTimer>0?23:8.5;if(dashTimer>0)dashTimer=Math.max(0,dashTimer-dt);if(dashCooldown>0)dashCooldown-=dt;if(shootCooldown>0)shootCooldown-=dt;
+  player.position.x=THREE.MathUtils.clamp(player.position.x+mx*speed*dt,-7,7);
+  player.position.y=THREE.MathUtils.clamp(player.position.y-my*speed*.55*dt,.65,5.5);
+  player.position.z=3+Math.sin(t*1.6)*.18;
+  player.rotation.z=THREE.MathUtils.lerp(player.rotation.z,-mx*.28,.12);player.rotation.x=THREE.MathUtils.lerp(player.rotation.x,my*.16,.12);
+  sword.rotation.z=Math.sin(t*5)*.035;aura.rotation.z=t*1.2;
+  spawnTimer-=dt;if(spawnTimer<=0){spawnTarget();spawnTimer=1.0+Math.random()*.65;}
+  for(let i=slashes.length-1;i>=0;i--){const s=slashes[i];s.life-=dt;s.mesh.position.z-=34*dt;s.mesh.material.opacity=Math.max(0,s.life/.75);s.mesh.material.transparent=true;if(s.life<=0){scene.remove(s.mesh);slashes.splice(i,1);}}
+  for(const arr of [targets,orbs])for(let i=arr.length-1;i>=0;i--){const o=arr[i];o.mesh.position.z+=o.speed*dt;o.mesh.position.y+=Math.sin(t*2+o.phase)*dt*.8;o.mesh.rotation.y+=dt*1.5;
+   if(o.mesh.position.distanceTo(player.position)<(o.type==="orb"?1.25:1.35)){if(o.type==="orb"){gainQi(18);scene.remove(o.mesh);arr.splice(i,1);continue;}else{hitPlayer();scene.remove(o.mesh);arr.splice(i,1);continue;}}
+   if(o.mesh.position.z>8){scene.remove(o.mesh);arr.splice(i,1);continue;}
+   if(o.type==="beast"){for(const s of slashes){if(!s.hit.has(o)&&s.mesh.position.distanceTo(o.mesh.position)<2.3){s.hit.add(o);o.hp-=1;if(o.hp<=0){kills++;gainQi(25);scene.remove(o.mesh);arr.splice(i,1);break;}}}}
+  }
+  if(damageFlash>0)damageFlash-=dt;hud();
+ }
+ const desired=new THREE.Vector3(player.position.x*.35,player.position.y+5.0,player.position.z+11.5);camera.position.lerp(desired,.055);camera.lookAt(player.position.x*.55,player.position.y+.25,player.position.z-8);
+ renderer.render(scene,camera);
+}
+animate();
+window.addEventListener("resize",()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));});
+</script>
+</body>
+</html>
